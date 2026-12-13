@@ -1,5 +1,7 @@
 import { UnsupportedPathError } from '../../router'
 import { runTest } from '../common.case.test'
+import { RegExpRouter } from '../reg-exp-router'
+import { TrieRouter } from '../trie-router'
 import { PatternRouter } from './router'
 
 describe('Pattern', () => {
@@ -76,5 +78,116 @@ describe('A regex parameter that has a backreference or a named group', () => {
     router.add('GET', route, 'handler')
     const [res] = router.match('GET', path)
     expect(res.length).toBe(1)
+  })
+})
+
+describe('Consecutive slashes', () => {
+  it.each([
+    ['//foo', '//foo', true, {}],
+    ['//foo', '/foo', false, {}],
+    ['//foo', '///foo', false, {}],
+    ['///foo', '///foo', true, {}],
+    ['///foo', '//foo', false, {}],
+    ['///foo', '/foo', false, {}],
+    ['/a//b', '/a//b', true, {}],
+    ['/a//b', '/a/b', false, {}],
+    ['/y//:id', '/y//123', true, { id: '123' }],
+    ['/y//:id', '/y/123', false, {}],
+    ['/y//:id', '/y//', false, {}],
+    ['/w//*', '/w/', true, {}],
+    ['/w//*', '/w//', true, {}],
+    ['/w//*', '/w//foo', true, {}],
+    ['/w//*', '/w', false, {}],
+    ['/w//*', '/w/foo', false, {}],
+    ['/s//', '/s//', true, {}],
+    ['/s//', '/s/', false, {}],
+    ['/s//', '/s', false, {}],
+    ['/foo/', '/foo/', true, {}],
+    ['/foo/', '/foo', false, {}],
+    ['/foo/', '/foo//', false, {}],
+    ['//', '//', true, {}],
+    ['//', '/', false, {}],
+    ['//', '///', false, {}],
+    ['///', '///', true, {}],
+    ['//*', '/', true, {}],
+    ['//*', '//', true, {}],
+    ['//*', '//foo', true, {}],
+    ['//*', '/foo', false, {}],
+    ['/opt/:p?', '/opt', true, {}],
+    ['/opt/:p?', '/opt/', false, {}],
+    ['/opt/:p?', '/opt/123', true, { p: '123' }],
+    ['/opt/:p?', '/opt//123', false, {}],
+    ['/:id{[0-9]+}//foo', '/123//foo', true, { id: '123' }],
+    ['/:id{[0-9]+}//foo', '/123/foo', false, {}],
+  ])('route %s against %s should match=%s', (route, path, expected, params) => {
+    const router = new PatternRouter<string>()
+    router.add('GET', route, 'handler')
+    const [res] = router.match('GET', path)
+    if (expected) {
+      expect(res.length).toBe(1)
+      expect(res[0][1]).toEqual(params)
+    } else {
+      expect(res.length).toBe(0)
+    }
+  })
+
+  it('matches RegExpRouter and TrieRouter parity across consecutive-slash routes', () => {
+    const routes = [
+      '//foo',
+      '/a//b',
+      '/y//:id',
+      '/w//*',
+      '/s//',
+      '/foo/',
+      '///foo',
+      '/opt/:p?',
+      '//',
+      '///',
+      '//*',
+    ]
+    const paths = [
+      '/',
+      '//',
+      '///',
+      '/foo',
+      '//foo',
+      '///foo',
+      '/foo/',
+      '/foo//',
+      '/a/b',
+      '/a//b',
+      '/y/1',
+      '/y//1',
+      '/y//',
+      '/w',
+      '/w/',
+      '/w/x',
+      '/w//',
+      '/w//x',
+      '/s',
+      '/s/',
+      '/s//',
+      '/opt',
+      '/opt/',
+      '/opt/1',
+      '/opt//1',
+    ]
+
+    for (const route of routes) {
+      const pattern = new PatternRouter<string>()
+      const regExp = new RegExpRouter<string>()
+      const trie = new TrieRouter<string>()
+      pattern.add('GET', route, 'handler')
+      regExp.add('GET', route, 'handler')
+      trie.add('GET', route, 'handler')
+
+      for (const path of paths) {
+        const patternMatched = pattern.match('GET', path)[0].length > 0
+        const regExpMatched = regExp.match('GET', path)[0].length > 0
+        const trieMatched = trie.match('GET', path)[0].length > 0
+        expect(patternMatched, `route=${route} path=${path} vs RegExpRouter`).toBe(regExpMatched)
+        expect(patternMatched, `route=${route} path=${path} vs TrieRouter`).toBe(trieMatched)
+      }
+    }
   })
 })
